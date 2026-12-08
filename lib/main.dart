@@ -1,15 +1,19 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'firebase_options.dart';
 import 'pages/account_pages.dart';
 import 'pages/ai_page.dart';
 import 'shared/main_share.dart';
 
 Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   runApp(
     MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => AppStore()),
+        ChangeNotifierProvider(create: (_) => AppStore()..initialize()),
         Provider(create: (_) => const AiService()),
       ],
       child: const HollyBizApp(),
@@ -67,7 +71,11 @@ class HollyBizApp extends StatelessWidget {
           primary: hollyPrimary,
         ),
       ),
-      home: store.isSignedIn ? const HomePage() : const SignInPage(),
+      home: store.isLoading
+          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          : store.isSignedIn
+          ? const HomePage()
+          : const SignInPage(),
       onGenerateRoute: (settings) => store.isSignedIn
           ? onGenerateRoute(settings)
           : MaterialPageRoute(builder: (_) => const SignInPage()),

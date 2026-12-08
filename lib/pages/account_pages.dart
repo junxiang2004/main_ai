@@ -1,4 +1,6 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../shared/main_share.dart';
@@ -10,25 +12,137 @@ class SignInPage extends StatefulWidget {
 }
 
 class _SignInPageState extends State<SignInPage> {
-  Future<void> submit() => context.read<AppStore>().signIn();
+  final form = GlobalKey<FormState>();
+  final email = TextEditingController();
+  final password = TextEditingController();
+  bool hidePassword = true;
+  bool submitting = false;
+  String? error;
+
+  @override
+  void dispose() {
+    email.dispose();
+    password.dispose();
+    super.dispose();
+  }
+
+  Future<void> submit() async {
+    if (submitting || !form.currentState!.validate()) return;
+    setState(() {
+      submitting = true;
+      error = null;
+    });
+    try {
+      await context.read<AppStore>().signIn(email.text, password.text);
+      if (mounted) TextInput.finishAutofillContext();
+    } on FirebaseAuthException catch (exception) {
+      if (mounted) {
+        setState(() {
+          error = switch (exception.code) {
+            'invalid-email' => 'Enter a valid email address.',
+            'invalid-credential' ||
+            'wrong-password' ||
+            'user-not-found' => 'Email or password is incorrect.',
+            'user-disabled' =>
+              'This account is disabled. Contact your administrator.',
+            'too-many-requests' => 'Too many attempts. Please try again later.',
+            'network-request-failed' =>
+              'Unable to connect. Check your internet connection.',
+            'operation-not-allowed' => 'Email/password sign-in is not enabled. Contact your administrator.',
+            _ => 'Sign-in failed. Please try again.',
+          };
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => error = 'Sign-in failed. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => submitting = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          const Text('HOLLYBIZ', style: TextStyle(fontWeight: FontWeight.w500)),
-          const SizedBox(height: 32),
-          const Text('Sign in', style: TextStyle(fontSize: 20)),
-          const SizedBox(height: 24),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: FilledButton(
-              onPressed: submit,
-              child: const Text('Sign in'),
-            ),
+      child: AutofillGroup(
+        child: Form(
+          key: form,
+          child: ListView(
+            padding: const EdgeInsets.all(24),
+            children: [
+              const Text(
+                'HOLLYBIZ',
+                style: TextStyle(fontWeight: FontWeight.w500),
+              ),
+              const SizedBox(height: 32),
+              const Text('Sign in', style: TextStyle(fontSize: 20)),
+              const SizedBox(height: 24),
+              TextFormField(
+                controller: email,
+                enabled: !submitting,
+                decoration: const InputDecoration(labelText: 'Business email'),
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                autofillHints: const [AutofillHints.username],
+                autocorrect: false,
+                validator: (value) =>
+                    RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+                        .hasMatch(value?.trim() ?? '')
+                    ? null
+                    : 'Enter a valid email address.',
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: password,
+                enabled: !submitting,
+                obscureText: hidePassword,
+                decoration: InputDecoration(
+                  labelText: 'Password',
+                  suffixIcon: IconButton(
+                    tooltip: hidePassword ? 'Show password' : 'Hide password',
+                    onPressed: submitting
+                        ? null
+                        : () => setState(() => hidePassword = !hidePassword),
+                    icon: Icon(
+                      hidePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                  ),
+                ),
+                autofillHints: const [AutofillHints.password],
+                autocorrect: false,
+                enableSuggestions: false,
+                textInputAction: TextInputAction.done,
+                onFieldSubmitted: (_) => submit(),
+                validator: (value) => value == null || value.isEmpty
+                    ? 'Enter your password.'
+                    : null,
+              ),
+              const SizedBox(height: 24),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FilledButton(
+                  onPressed: submitting ? null : submit,
+                  child: Text(submitting ? 'Signing in...' : 'Sign in'),
+                ),
+              ),
+              if (error != null) ...[
+                const SizedBox(height: 16),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
-        ],
+        ),
       ),
     ),
   );
@@ -42,7 +156,25 @@ class MorePage extends StatefulWidget {
 
 class _MorePageState extends State<MorePage> {
   void openFeature(String route) => Navigator.pushNamed(context, route);
-  Future<void> signOut() => context.read<AppStore>().signOut();
+  bool signingOut = false;
+  Future<void> signOut() async {
+    if (signingOut) return;
+    setState(() => signingOut = true);
+    try {
+      await context.read<AppStore>().signOut();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not sign out. Please try again.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => signingOut = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     const links = [
@@ -73,8 +205,8 @@ class _MorePageState extends State<MorePage> {
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton(
-              onPressed: signOut,
-              child: const Text('Sign out'),
+              onPressed: signingOut ? null : signOut,
+              child: Text(signingOut ? 'Signing out...' : 'Sign out'),
             ),
           ),
         ],
